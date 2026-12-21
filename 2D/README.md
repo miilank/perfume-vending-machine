@@ -17,3 +17,5 @@ NuGet paketi se smeštaju u folder `packages/` pored `.sln` fajla. U `.gitignore
 U Project → Properties → Linker → Input → Additional Dependencies dodat je `opengl32.lib`, Windowsova OpenGL biblioteka.
 
 Program se pokreće iz Visual Studija (F5). Tada je radni folder folder projekta, pa se šejderi (`default.vert`, `default.frag`) i slike (`res/`) učitavaju relativnim putanjama.
+
+![2D](./docs/images/2D.png)
