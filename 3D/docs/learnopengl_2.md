@@ -46,6 +46,10 @@ Ovaj fajl sadrži teoriju koja je nova u 3D projektu. Osnove OpenGL-a (VBO/VAO/E
 - [Providnost u 3D](#providnost-u-3d)
   - [Redosled crtanja](#redosled-crtanja)
   - [Bilbordi](#bilbordi)
+- [Dodatne tehnike](#dodatne-tehnike)
+  - [Valjak i normale](#valjak-i-normale)
+  - [Pogađanje objekta pogledom](#pogađanje-objekta-pogledom)
+  - [Kolizija](#kolizija)
 - [Natpis preko 3D scene](#natpis-preko-3d-scene)
 
 ## Od 2D do 3D
@@ -298,6 +302,18 @@ Zašto baš tim redom:
 - **Skaliranje prvo**, dok je objekat još u početku. Kad bi išlo posle translacije, skalirao bi se i pomeraj, pa bi se objekat pomerio na pogrešno mesto.
 - **Rotacija pre translacije**, da se objekat okrene oko svog centra. Kad bi rotacija išla posle translacije, objekat bi kružio oko koordinatnog početka.
 
+> [!NOTE]
+> **Lokalne i globalne ose**
+>
+> Kad se objekat okreće postepeno, npr. za mali ugao svaki frame dok je taster pritisnut, bitno je sa koje strane se nova rotacija množi:
+>
+> ```cpp
+> model = glm::rotate(model, ugao, osa);                    // model = model · R  → oko SVOJIH (lokalnih) osa
+> model = glm::rotate(glm::mat4(1.0f), ugao, osa) * model;  // model = R · model  → oko osa SVETA (globalnih)
+> ```
+>
+> `glm::rotate(model, ...)` dodaje rotaciju **sa desne strane**, pa ona deluje prva, dok je objekat još u svom lokalnom prostoru: objekat se okreće oko svojih osa, koje su se i same zarotirale prethodnim okretanjima. Množenje **sa leve strane** deluje poslednje, posle svih ranijih transformacija, pa se objekat okreće oko osa sveta. Razlika se vidi kad se kocka okreće oko dve ose naizmenično.
+
 Ponekad je baš to kruženje ono što treba. **Okretanje oko neke druge tačke P** dobija se tako što se P privremeno dovede u početak:
 
 ```
@@ -489,7 +505,7 @@ Dubinski bafer se briše svaki frame, isto kao bafer boja. Inače bi dubine iz p
 - `near` ravan ne stavljati preblizu (0.1 je dobra vrednost),
 - ne stavljati `far` dalje nego što treba.
 
-**Uključivanje i isključivanje tasterom** (zahtev projekta) je samo menjanje stanja, kao u mašini stanja iz [learnopengl_1.md](../../2D/docs/learnopengl_1.md#mašina-stanja-kontekst):
+**Uključivanje i isključivanje tasterom** je samo menjanje stanja, kao u mašini stanja iz [learnopengl_1.md](../../2D/docs/learnopengl_1.md#mašina-stanja-kontekst):
 
 ```cpp
 bool depthTest = true;
@@ -542,7 +558,7 @@ trouglovi: 0, 1, 2   i   0, 2, 3      (oba CCW)
 Ovo je isti redosled kao kod kvadrata u 2D projektu, pa je i on već ispravno zadat.
 
 > [!NOTE]
-> **Uslov iz specifikacije: naličje ne sme da pravi razliku dok je uključen test dubine**
+> **Kada odstranjivanje naličja ne menja sliku**
 >
 > Kad je test dubine uključen, zadnje strane su ionako prekrivene prednjim. Culling tada odbacuje samo ono što se i onako ne vidi, pa slika treba da ostane **potpuno ista**. To važi samo ako su ispunjena dva uslova:
 >
@@ -591,6 +607,11 @@ if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) cameraPos -= glm::normalize(gl
 if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) cameraPos += glm::normalize(glm::cross(cameraFront, cameraUp)) * speed;
 ```
 
+- Kamera može da se kreće i **po podu**, kao u igrici: smer gledanja se spusti na ravan xz, pa pogled nagore ili nadole ne menja visinu kamere ni brzinu kretanja. Za levo i desno koristi se isti smer zarotiran za 90° (zamenjene koordinate, jedna sa promenjenim znakom):
+  ```cpp
+  cameraPos += speed * glm::normalize(glm::vec3(at.x, 0.0f, at.z));    // napred
+  cameraPos -= speed * glm::normalize(glm::vec3(-at.z, 0.0f, at.x));   // levo
+  ```
 - Ovde se koristi **polling** (`glfwGetKey` svaki frame), a ne callback, jer kamera treba da se kreće sve dok je taster pritisnut (vidi [Callback i polling](../../2D/docs/learnopengl_1.md#callback-i-polling)).
 - **deltaTime** je vreme od prošlog frame-a. Brzina se množi njime da bi kretanje bilo isto brzo bez obzira na broj frame-ova u sekundi: na 75 FPS kamera se pomera 75 puta po malo, na 30 FPS 30 puta po više, a za sekundu pređe isti put.
 
@@ -700,7 +721,17 @@ Normala se zadaje kao **još jedan atribut temena**, pored pozicije i koordinate
 
 Stride je tada 8 floatova, a normala je atribut 1 sa offsetom 3 (vidi [Stride i offset](../../2D/docs/learnopengl_1.md#stride-i-offset)).
 
-**Kod kocke se temena više ne mogu deliti između strana.** Ugao kocke pripada trima stranama, a svaka od njih ima drugu normalu. Zato svaka strana ima svoja 4 temena (24 temena za celu kocku, sa EBO-om), odnosno 36 temena bez EBO-a.
+**Kod kocke se temena više ne mogu deliti između strana.** Ugao kocke pripada trima stranama, a svaka od njih ima drugu normalu. Zato svaka strana mora da ima svoja temena. Kocka se onda može zadati na tri načina:
+
+| Način | Temena | Crtanje |
+|---|---|---|
+| svaki trougao posebno | 36 | `glDrawArrays(GL_TRIANGLES, 0, 36)` |
+| 4 temena po strani + EBO | 24 | `glDrawElements(GL_TRIANGLES, 36, ...)` |
+| 4 temena po strani, svaka strana kao lepeza | 24 | `for (i = 0; i < 6; i++) glDrawArrays(GL_TRIANGLE_FAN, i * 4, 4)` |
+
+Kod lepeze (`GL_TRIANGLE_FAN`, vidi [Primitivi](../../2D/docs/learnopengl_1.md#primitivi)) četiri temena jedne strane čine dva trougla 0-1-2 i 0-2-3. I ovde temena svake strane moraju da idu CCW gledano spolja.
+
+Redosled atributa u temenu je proizvoljan, npr. pozicija, koordinata teksture, pa normala. Bitno je samo da se `glVertexAttribPointer` i `layout (location = ...)` poklapaju.
 
 Normala se iz vertex šejdera šalje u fragment šejder, a usput se interpolira. Posle interpolacije više nije tačno dužine 1, pa se u fragment šejderu ponovo normalizuje.
 
@@ -791,6 +822,18 @@ Red po red:
 - `pow(..., 32)`: **sjajnost** (shininess). Veći broj daje manju i oštriju sjajnu tačku, kao na metalu, a manji veliku i mekanu, kao na plastici.
 - `viewPos` je pozicija kamere u svetu i šalje se iz C++-a, svaki frame.
 
+> [!NOTE]
+> **Phong preko koeficijenata**
+>
+> Jačine komponenti se često zadaju kao **koeficijenti**: `kA` (ambijentalni), `kD` (difuzni) i `kS` (spekularni), a sjajnost kao `shine`. Formula je ista, samo se svaka komponenta množi svojim koeficijentom:
+>
+> ```glsl
+> vec3 resA = kA * objectColor;
+> vec3 resD = light.kD * (diff * objectColor);
+> vec3 resS = light.kS * (spec * material.kS);
+> FragColor = vec4(resA + resD + resS, 1.0);
+> ```
+
 Svi vektori moraju biti u **istom koordinatnom sistemu**, ovde u svetu. Zato se `FragPos` množi samo model matricom, a `lightPos` i `viewPos` su takođe u svetu.
 
 > [!NOTE]
@@ -812,7 +855,15 @@ glm::mat3 normalMatrix = glm::mat3(glm::transpose(glm::inverse(model)));
 shader.setMat3("normalMatrix", normalMatrix);
 ```
 
-Inverz je skupa operacija, pa se računa jednom po objektu u C++-u, a ne u šejderu za svako teme. Ako bi se svi objekti skalirali uniformno, moglo bi i bez ovoga. Ali delovi mašine nastaju **neuniformnim** skaliranjem kocke, pa je normalna matrica obavezna.
+Normalna matrica može da se računa i **direktno u vertex šejderu**:
+
+```glsl
+Normal = mat3(transpose(inverse(model))) * aNormal;
+```
+
+To je kraće i radi isto. Jedina razlika je brzina: inverz je skupa operacija, a u šejderu se računa za svako teme, iako je za ceo objekat ista. Zato je bolje izračunati je jednom po objektu u C++-u i poslati kao uniformu. Za projekat ove veličine radi i jedno i drugo.
+
+Ako bi se svi objekti skalirali uniformno, moglo bi i bez normalne matrice. Ali delovi mašine nastaju **neuniformnim** skaliranjem kocke, pa je normalna matrica obavezna.
 
 ### Materijali
 
@@ -982,11 +1033,7 @@ Ns 96.0                    # shininess
 map_Kd glass.png           # difuzna tekstura
 ```
 
-Praktične napomene (iz specifikacije projekta):
-- Putanje u `.obj` i `.mtl` fajlovima moraju biti **relativne**. Preuzeti modeli ponekad imaju apsolutne putanje sa autorovog računara, pa ih treba ispraviti.
-- `.obj` i `.mtl` fajlovi se **ne dodaju u Solution** u Visual Studiju, nego stoje samo u folderu sa resursima. Visual Studio ih ponekad pogrešno prijavi kao oštećene.
-- `.gitignore` za Visual Studio ignoriše `*.obj`, jer se tako zovu i fajlovi koje pravi kompajler. Za modele se dodaje izuzetak, npr. `!**/res/**/*.obj`.
-- Drugi formati se mogu konvertovati u `.obj` onlajn konverterom ili u Blenderu.
+Putanje u `.obj` i `.mtl` fajlovima (`mtllib`, `map_Kd`) treba da budu **relativne**, u odnosu na folder modela. Inače program traži fajlove na putanji sa računara na kom je model napravljen.
 
 ### Assimp
 
@@ -1026,8 +1073,8 @@ if (!scene || scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE || !scene->mRootNode)
 - `aiProcess_Triangulate`: stranice sa više od tri temena deli na trouglove, jer GPU crta samo trouglove (vidi [Primitivi](../../2D/docs/learnopengl_1.md#primitivi)).
 - `aiProcess_FlipUVs`: okreće v-koordinatu teksture, iz istog razloga zbog kog se slike okreću pri učitavanju (vidi [Okretanje slike](../../2D/docs/learnopengl_1.md#okretanje-slike)).
 - `aiProcess_GenNormals`: pravi normale ako ih model nema.
-
-Kod za učitavanje modela preko Assimp-a dobija se na vežbama. Ako se koristi format različit od `.obj`, taj kod ponekad treba prilagoditi.
+- `aiProcess_GenSmoothNormals`: kao prethodna, ali pravi glatke normale (prosek normala susednih stranica, vidi [Valjak i normale](#valjak-i-normale)).
+- `aiProcess_CalcTangentSpace`: računa tangente, koje su potrebne tek za normal mape.
 
 ### Mesh i Model
 
@@ -1066,7 +1113,17 @@ void processNode(aiNode* node, const aiScene* scene)
 - Ista tekstura se ne učitava dvaput: model pamti već učitane teksture (`textures_loaded`) i ponovo koristi njihov id.
 - `Model::Draw` samo pozove `Draw` za svaki mesh.
 
-Teksture se šejderu daju po dogovorenim imenima, `texture_diffuse1`, `texture_specular1` i tako dalje, pa `Mesh::Draw` zna koju teksturu u koju jedinicu da veže.
+Teksture se šejderu daju po dogovorenim imenima, pa `Mesh::Draw` zna koju teksturu u koju jedinicu da veže. Na primer `texture_diffuse1`, `texture_specular1` i tako dalje, a u šejderu mora da postoji uniforma baš tog imena:
+
+```glsl
+uniform sampler2D texture_diffuse1;
+FragColor = texture(texture_diffuse1, TexCoords) * vec4(ambient + diffuse + specular, 1.0);
+```
+
+> [!NOTE]
+> **Okretanje teksture modela**
+>
+> `aiProcess_FlipUVs` okreće koordinate teksture, a `stbi_set_flip_vertically_on_load(true)` okreće samu sliku. Oba rešavaju isti problem, pa ako su oba uključena, tekstura se okrene dvaput i bude naopako. Pošto je `stbi_set_flip_vertically_on_load` jedan prekidač za celu biblioteku (vidi [Okretanje slike](../../2D/docs/learnopengl_1.md#okretanje-slike)), pre učitavanja tekstura modela treba proveriti u kom je položaju.
 
 **Jedan model, više objekata:** model se učita jednom, a crta se više puta sa različitom model matricom i bojom, isto kao što je u 2D projektu jedan kvadrat crtao sve. Pet bočica u vitrini je jedan model nacrtan pet puta.
 
@@ -1124,6 +1181,96 @@ void main()
 
 Model matrica ovde nije potrebna, jer se pozicija računa direktno u svetu. Bilbordi su providni, pa za njih važi sve iz [Redosled crtanja](#redosled-crtanja): crtaju se posle neprovidnih objekata, sortirani od najdaljeg ka najbližem.
 
+## Dodatne tehnike
+
+Tri tehnike koje se često koriste uz osnove: tela sa zaobljenim površinama, provera da li pogled pogađa objekat i provera da li se dva objekta dodiruju.
+
+### Valjak i normale
+
+Valjak se u kodu pravi kao **prizma sa mnogo strana**. Krug se podeli na N delova (npr. 32), a tačke na krugu poluprečnika r su:
+
+```cpp
+for (int i = 0; i <= N; i++)
+{
+    float a = 2.0f * glm::pi<float>() * i / N;
+    glm::vec3 p(r * cos(a), y, r * sin(a));
+}
+```
+
+- **Omotač** čini N pravougaonika (po dva trougla) između donjeg i gornjeg kruga.
+- **Osnove** su krugovi, svaki kao lepeza trouglova (`GL_TRIANGLE_FAN`) oko centra.
+- Temena na ivici osnove se **ne dele** sa omotačem, jer osnova ima normalu `(0, ±1, 0)`, a omotač bočnu, isto kao kod kocke.
+- Redosled temena mora biti CCW gledano spolja, za omotač i za obe osnove. Donja osnova se gleda odozdo, pa ide suprotnim redom od gornje.
+
+Za normale omotača postoje dve mogućnosti:
+
+| Normale | Kako se računaju | Izgled |
+|---|---|---|
+| **po ravnima** (ravno senčenje) | svaki pravougaonik ima jednu normalu, ka sredini njegovog ugla | vide se ivice, kao prizma |
+| **uprosečene** (glatko senčenje) | svako teme ima normalu `(cos a, 0, sin a)`, prosek normala dve susedne ravni | valjak izgleda okruglo |
+
+Kod uprosečenih normala interpolacija između temena (vidi [Interpolacija](../../2D/docs/learnopengl_1.md#interpolacija)) daje glatku promenu osvetljenja preko cele površine, iako je ona zapravo sastavljena od ravnih delova.
+
+### Pogađanje objekta pogledom
+
+Zadatak: kad se klikne mišem, proveriti da li kamera gleda u objekat, odnosno da li nišan na sredini ekrana „pogađa“ kocku. Pogled je **zrak**: počinje u kameri (`cameraPos`) i ide u smeru gledanja (`at`).
+
+Najlakše je proveru raditi u **lokalnom prostoru objekta**, gde je kocka jednostavna kutija od -0.5 do 0.5 po svim osama, bez obzira na to kako je okrenuta i pomerena u svetu. Zrak se prebaci u taj prostor **inverznom model matricom**:
+
+```cpp
+glm::mat4 inv = glm::inverse(model);
+glm::vec3 o = glm::vec3(inv * glm::vec4(cameraPos, 1.0f));   // tačka: w = 1
+glm::vec3 d = glm::vec3(inv * glm::vec4(at, 0.0f));          // smer:  w = 0
+```
+
+Ovde se vidi zašto je bitna [homogena koordinata](#homogene-koordinate): početak zraka je tačka i na njega deluje translacija, a smer nije.
+
+Onda se proveri da li zrak seče kutiju. Za svaku osu izračuna se na kojoj udaljenosti t zrak ulazi i izlazi iz „sloja“ između dve strane kutije, pa zrak pogađa kutiju ako se ta tri intervala preklapaju:
+
+```cpp
+bool rayHitsBox(glm::vec3 o, glm::vec3 d, glm::vec3 boxMin, glm::vec3 boxMax)
+{
+    float tNear = -1e9f, tFar = 1e9f;
+    for (int i = 0; i < 3; i++)
+    {
+        if (fabs(d[i]) < 1e-6f)                                  // zrak paralelan sa stranama
+        {
+            if (o[i] < boxMin[i] || o[i] > boxMax[i]) return false;
+            continue;
+        }
+        float t1 = (boxMin[i] - o[i]) / d[i];
+        float t2 = (boxMax[i] - o[i]) / d[i];
+        if (t1 > t2) std::swap(t1, t2);
+        tNear = std::max(tNear, t1);
+        tFar  = std::min(tFar, t2);
+        if (tNear > tFar) return false;                          // intervali se ne preklapaju
+    }
+    return tFar >= 0.0f;                                         // kutija nije iza kamere
+}
+```
+
+Na ovaj način bi se, na primer, dugme na mašini moglo pritisnuti klikom kad se nišan nalazi na njemu.
+
+### Kolizija
+
+Zadatak: proveriti da li se dva objekta dodiruju. Tačna provera za složene oblike je teška, pa se svako telo uprosti **kutijom koja ga obuhvata** (box collider, AABB, axis-aligned bounding box): najmanjom kutijom sa stranama paralelnim osama sveta u koju telo staje. Kutija se pamti sa dva ugla, `min` i `max`.
+
+- Za kocku centra c i polovine stranice h: `min = c - h`, `max = c + h`.
+- Za uspravan valjak poluprečnika r i visine v: `min = c - (r, v/2, r)`, `max = c + (r, v/2, r)`.
+
+Dve kutije se seku ako se preklapaju **po sve tri ose**:
+
+```cpp
+bool boxesOverlap(glm::vec3 aMin, glm::vec3 aMax, glm::vec3 bMin, glm::vec3 bMax)
+{
+    return aMin.x <= bMax.x && aMax.x >= bMin.x &&
+           aMin.y <= bMax.y && aMax.y >= bMin.y &&
+           aMin.z <= bMax.z && aMax.z >= bMin.z;
+}
+```
+
+Dovoljno je da po jednoj osi nema preklapanja, pa da između tela postoji razmak. Ako je telo zarotirano, kutija se računa od njegovih uglova posle model matrice (najmanji i najveći x, y i z), pa je malo veća od tela.
+
 ## Natpis preko 3D scene
 
 Poluprovidan natpis sa imenom i indeksom mora uvek da bude preko scene, u uglu ekrana, bez obzira na kameru. To je 2D element u 3D programu, pa se crta **poslednji**, posebnim podešavanjima:
@@ -1133,6 +1280,8 @@ Poluprovidan natpis sa imenom i indeksom mora uvek da bude preko scene, u uglu e
 3. **Blending ostaje uključen**, a providnost natpisa (npr. 0.75) dolazi iz uniforme, kao u 2D.
 4. Kvadrat natpisa mora biti zadat **CCW**, da ga culling ne bi odbacio. Kvadrat iz 2D projekta to već jeste.
 5. Posle crtanja test dubine se vraća u stanje koje je korisnik izabrao tasterom, a ne uvek na „uključeno“.
+
+Isto se crta i **nišan** (crosshair) na sredini ekrana: 2D tekstura „zaključana“ za ekran, na koju matrice kamere ne utiču.
 
 ```cpp
 // posle cele 3D scene
