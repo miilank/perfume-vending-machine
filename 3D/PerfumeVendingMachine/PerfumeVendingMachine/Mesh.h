@@ -28,5 +28,7 @@ public:
 
 // 1x1 square in the xy plane, centered at (0,0,0), facing +z
 Mesh* createQuad();
+// 1x1x1 box centered at (0,0,0); every face has its own 4 vertices and normal
+Mesh* createBox();
 
 #endif

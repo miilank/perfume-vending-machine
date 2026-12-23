@@ -28,6 +28,7 @@ int screenW = 1920, screenH = 1080;
 // Shader and shapes are made in createResources, when the OpenGL context exists
 Shader* gShader = nullptr;
 Mesh* gQuad = nullptr;
+Mesh* gBox = nullptr;
 
 float rotationAngle = 0.0f;   // degrees
 
@@ -81,15 +82,16 @@ void drawScene() {
 
 	gShader->Activate();
 
-	// Written as rotate, then scale, but applied to the vertices the other way around:
-	// first the square is made smaller, then it is turned
-	glm::mat4 model = glm::mat4(1.0f);
-	model = glm::rotate(model, glm::radians(rotationAngle), glm::vec3(0.0f, 0.0f, 1.0f));
-	model = glm::scale(model, glm::vec3(0.5f, 0.5f, 0.5f));
-	gShader->setMat4("model", model);
-	gShader->setVec3("objectColor", 0.9f, 0.6f, 0.3f);
+	glm::mat4 projection = glm::perspective(glm::radians(45.0f), (float)screenW / (float)screenH, 0.1f, 100.0f);
+	glm::mat4 view = glm::lookAt(glm::vec3(0.0f, 1.5f, 3.0f), glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+	gShader->setMat4("projection", projection);
+	gShader->setMat4("view", view);
 
-	gQuad->Draw();
+	glm::mat4 model = glm::mat4(1.0f);
+	model = glm::rotate(model, glm::radians(rotationAngle), glm::vec3(0.0f, 1.0f, 0.0f));
+	gShader->setMat4("model", model);
+
+	gBox->Draw();
 }
 
 // ---------------------------------------------------------------------------
@@ -99,11 +101,14 @@ void drawScene() {
 void createResources() {
 	gShader = new Shader("scene.vert", "scene.frag");
 	gQuad = createQuad();
+	gBox = createBox();
 }
 
 void deleteResources() {
 	gQuad->Delete();
 	delete gQuad;
+	gBox->Delete();
+	delete gBox;
 	gShader->Delete();
 	delete gShader;
 }
