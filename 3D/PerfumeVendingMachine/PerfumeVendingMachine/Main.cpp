@@ -4,11 +4,18 @@
 #include <iostream>
 #include <string>
 
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+
+#include "shaderClass.h"
+#include "Mesh.h"
+
 // ---------------------------------------------------------------------------
 // Settings
 // ---------------------------------------------------------------------------
 const double TARGET_FPS = 75.0;
 const double TARGET_FRAME_TIME = 1.0 / TARGET_FPS;
+const float ROTATION_SPEED = 45.0f;   // degrees per second
 
 // ---------------------------------------------------------------------------
 // Types
@@ -18,6 +25,11 @@ const double TARGET_FRAME_TIME = 1.0 / TARGET_FPS;
 // Global state
 // ---------------------------------------------------------------------------
 int screenW = 1920, screenH = 1080;
+// Shader and shapes are made in createResources, when the OpenGL context exists
+Shader* gShader = nullptr;
+Mesh* gQuad = nullptr;
+
+float rotationAngle = 0.0f;   // degrees
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -54,6 +66,8 @@ void setupInput(GLFWwindow* window) {
 
 // Moves the time of the program forward by dt seconds
 void update(float dt) {
+	// Constant speed: the same number of degrees per second, no matter the FPS
+	rotationAngle += ROTATION_SPEED * dt;
 }
 
 // ---------------------------------------------------------------------------
@@ -64,6 +78,18 @@ void update(float dt) {
 void drawScene() {
 	glClearColor(0.12f, 0.13f, 0.16f, 1.0f);
 	glClear(GL_COLOR_BUFFER_BIT);
+
+	gShader->Activate();
+
+	// Written as rotate, then scale, but applied to the vertices the other way around:
+	// first the square is made smaller, then it is turned
+	glm::mat4 model = glm::mat4(1.0f);
+	model = glm::rotate(model, glm::radians(rotationAngle), glm::vec3(0.0f, 0.0f, 1.0f));
+	model = glm::scale(model, glm::vec3(0.5f, 0.5f, 0.5f));
+	gShader->setMat4("model", model);
+	gShader->setVec3("objectColor", 0.9f, 0.6f, 0.3f);
+
+	gQuad->Draw();
 }
 
 // ---------------------------------------------------------------------------
@@ -71,9 +97,15 @@ void drawScene() {
 // ---------------------------------------------------------------------------
 
 void createResources() {
+	gShader = new Shader("scene.vert", "scene.frag");
+	gQuad = createQuad();
 }
 
 void deleteResources() {
+	gQuad->Delete();
+	delete gQuad;
+	gShader->Delete();
+	delete gShader;
 }
 
 // ---------------------------------------------------------------------------

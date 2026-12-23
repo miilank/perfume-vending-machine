@@ -3,6 +3,7 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
+#include <glm/gtc/type_ptr.hpp>
 
 std::string get_file_contents(const char* filename)
 {
@@ -102,4 +103,15 @@ void Shader::compileErrors(GLuint shader, const char* type)
 			std::cout << "SHADER_LINKING_ERROR for: " << type << "\n" << infoLog << std::endl;
 		}
 	}
+}
+
+// GLM keeps matrices by columns, like OpenGL, so they are sent without transposing
+void Shader::setMat3(const char* name, const glm::mat3& m)
+{
+	glUniformMatrix3fv(glGetUniformLocation(ID, name), 1, GL_FALSE, glm::value_ptr(m));
+}
+
+void Shader::setMat4(const char* name, const glm::mat4& m)
+{
+	glUniformMatrix4fv(glGetUniformLocation(ID, name), 1, GL_FALSE, glm::value_ptr(m));
 }

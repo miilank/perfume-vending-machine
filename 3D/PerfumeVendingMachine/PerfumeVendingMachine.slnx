@@ -3,5 +3,5 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
-  <Project Path="PerfumeVendingMachine/PerfumeVendingMachine.vcxproj" />
+  <Project Path="PerfumeVendingMachine/PerfumeVendingMachine.vcxproj" Id="4159de31-0034-4f70-87d7-2e2e789e19c7" />
 </Solution>
