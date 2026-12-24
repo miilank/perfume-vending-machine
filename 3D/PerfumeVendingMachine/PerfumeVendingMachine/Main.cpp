@@ -10,6 +10,8 @@
 #include "shaderClass.h"
 #include "Mesh.h"
 
+#include "Camera.h"
+
 // ---------------------------------------------------------------------------
 // Settings
 // ---------------------------------------------------------------------------
@@ -35,6 +37,11 @@ float rotationAngle = 0.0f;   // degrees
 // Switched with Z and X; applied at the start of every frame
 bool depthTestOn = true;
 bool faceCullingOn = true;
+
+// Starts in front of the machine (yaw 90 puts the camera on +z), a little from above
+Camera camera(glm::vec3(0.0f, 1.0f, 0.0f), 3.0f, 90.0f, 12.0f);
+double lastMouseX = 0.0, lastMouseY = 0.0;
+bool firstMouse = true;
 
 
 // ---------------------------------------------------------------------------
@@ -67,9 +74,33 @@ void keyCallback(GLFWwindow* window, int key, int scancode, int action, int mods
 		faceCullingOn = !faceCullingOn;
 }
 
+// Mouse movement turns the camera around the machine
+void cursorPosCallback(GLFWwindow* window, double xpos, double ypos) {
+	// The first event only remembers the position, otherwise the camera would jump
+	if (firstMouse) {
+		lastMouseX = xpos;
+		lastMouseY = ypos;
+		firstMouse = false;
+	}
+	float dx = (float)(xpos - lastMouseX);
+	float dy = (float)(lastMouseY - ypos);   // reversed: screen y grows downward, pitch grows upward
+	lastMouseX = xpos;
+	lastMouseY = ypos;
+	camera.Rotate(dx, dy);
+}
+
+// Scroll wheel moves the camera closer or farther
+void scrollCallback(GLFWwindow* window, double xoffset, double yoffset) {
+	camera.Zoom((float)yoffset);
+}
+
 // All input is registered here, so main never has to change
 void setupInput(GLFWwindow* window) {
 	glfwSetKeyCallback(window, keyCallback);
+	glfwSetCursorPosCallback(window, cursorPosCallback);
+	glfwSetScrollCallback(window, scrollCallback);
+	// Hidden cursor that stays in the window, so the mouse can move without limits
+	glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
 }
 
 // ---------------------------------------------------------------------------
@@ -110,11 +141,11 @@ void drawScene() {
 	gShader->Activate();
 
 	glm::mat4 projection = glm::perspective(glm::radians(45.0f), (float)screenW / (float)screenH, 0.1f, 100.0f);
-	glm::mat4 view = glm::lookAt(glm::vec3(0.0f, 1.5f, 3.0f), glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
 	gShader->setMat4("projection", projection);
-	gShader->setMat4("view", view);
+	gShader->setMat4("view", camera.View());
 
 	glm::mat4 model = glm::mat4(1.0f);
+	model = glm::translate(model, glm::vec3(0.0f, 1.0f, 0.0f));
 	model = glm::rotate(model, glm::radians(rotationAngle), glm::vec3(0.0f, 1.0f, 0.0f));
 	gShader->setMat4("model", model);
 
