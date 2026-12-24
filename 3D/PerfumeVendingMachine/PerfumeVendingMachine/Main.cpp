@@ -32,6 +32,11 @@ Mesh* gBox = nullptr;
 
 float rotationAngle = 0.0f;   // degrees
 
+// Switched with Z and X; applied at the start of every frame
+bool depthTestOn = true;
+bool faceCullingOn = true;
+
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -50,10 +55,16 @@ int endProgram(std::string message) {
 // Callbacks
 // ---------------------------------------------------------------------------
 
-// Esc closes the program in any state
+// Esc closes the program in any state; Z and X switch depth test and face culling
 void keyCallback(GLFWwindow* window, int key, int scancode, int action, int mods) {
-	if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
+	if (action != GLFW_PRESS) return;
+
+	if (key == GLFW_KEY_ESCAPE)
 		glfwSetWindowShouldClose(window, GLFW_TRUE);
+	if (key == GLFW_KEY_Z)
+		depthTestOn = !depthTestOn;
+	if (key == GLFW_KEY_X)
+		faceCullingOn = !faceCullingOn;
 }
 
 // All input is registered here, so main never has to change
@@ -75,10 +86,26 @@ void update(float dt) {
 // Drawing
 // ---------------------------------------------------------------------------
 
+// Depth test and face culling as the user switched them with Z and X.
+// Called at the start of every frame, so anything that changes them for a moment is undone.
+void applyDepthAndCulling() {
+	if (depthTestOn) glEnable(GL_DEPTH_TEST);
+	else glDisable(GL_DEPTH_TEST);
+
+	if (faceCullingOn) glEnable(GL_CULL_FACE);
+	else glDisable(GL_CULL_FACE);
+	// Back faces are removed; a face is a front face when its vertices go counter-clockwise
+	glCullFace(GL_BACK);
+	glFrontFace(GL_CCW);
+}
+
 // Draws one frame
 void drawScene() {
+	applyDepthAndCulling();
+
+	// The depth buffer is cleared too, otherwise the old frame would hide the new one
 	glClearColor(0.12f, 0.13f, 0.16f, 1.0f);
-	glClear(GL_COLOR_BUFFER_BIT);
+	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
 	gShader->Activate();
 
