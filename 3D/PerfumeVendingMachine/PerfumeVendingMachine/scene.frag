@@ -1,12 +1,75 @@
 #version 330 core
 
+in vec3 FragPos;
 in vec3 Normal;
+in vec2 TexCoord;
 
 out vec4 FragColor;
 
-// Until there is lighting, the color shows which way a face is turned:
-// every axis of the normal becomes one color channel
+// How the surface reacts to light
+struct Material {
+	vec3 color;        // color in diffuse and ambient light
+	float specular;    // how strong the highlight is (0 = no shine at all)
+	float shininess;   // how small and sharp the highlight is
+};
+
+// Light that comes from one direction everywhere, like light from the room
+struct DirLight {
+	vec3 direction;    // direction in which the light travels
+	vec3 color;
+};
+
+// Light from one point that gets weaker with distance, like a bulb
+struct PointLight {
+	vec3 position;
+	vec3 color;
+	float constant;
+	float linear;
+	float quadratic;
+};
+
+uniform Material material;
+uniform DirLight dirLight;
+uniform PointLight pointLight;
+uniform vec3 ambient;     // light that reaches everything a little
+uniform vec3 viewPos;     // camera position, for the highlight
+uniform int unlit;        // 1 = draw the color as it is (the bulb)
+uniform float alpha;      // transparency of the whole object
+
+// Diffuse and specular part of one light. lightDir points from the surface to the light.
+vec3 lightContribution(vec3 lightDir, vec3 lightColor, vec3 normal, vec3 viewDir, vec3 color)
+{
+	// Diffuse: the more the surface faces the light, the brighter it is
+	float diff = max(dot(normal, lightDir), 0.0);
+
+	// Specular: bright spot where the reflected light goes into the camera
+	vec3 reflectDir = reflect(-lightDir, normal);
+	float spec = pow(max(dot(viewDir, reflectDir), 0.0), material.shininess);
+
+	return lightColor * (diff * color + spec * material.specular);
+}
+
 void main()
 {
-	FragColor = vec4(Normal * 0.5 + 0.5, 1.0);
+	vec3 color = material.color;
+
+	if (unlit == 1) {
+		FragColor = vec4(color, alpha);
+		return;
+	}
+
+	// The interpolated normal is not of length 1 any more, so it is normalized again
+	vec3 normal = normalize(Normal);
+	vec3 viewDir = normalize(viewPos - FragPos);
+
+	vec3 result = ambient * color;
+
+	result += lightContribution(normalize(-dirLight.direction), dirLight.color, normal, viewDir, color);
+
+	vec3 toLight = pointLight.position - FragPos;
+	float distance = length(toLight);
+	float attenuation = 1.0 / (pointLight.constant + pointLight.linear * distance + pointLight.quadratic * distance * distance);
+	result += attenuation * lightContribution(toLight / distance, pointLight.color, normal, viewDir, color);
+
+	FragColor = vec4(result, alpha);
 }

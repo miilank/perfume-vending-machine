@@ -18,6 +18,8 @@
 const double TARGET_FPS = 75.0;
 const double TARGET_FRAME_TIME = 1.0 / TARGET_FPS;
 const float ROTATION_SPEED = 45.0f;   // degrees per second
+// The bulb in the showcase, just under the top of the machine
+const glm::vec3 LIGHT_POS(0.0f, 1.85f, 0.05f);
 
 // ---------------------------------------------------------------------------
 // Types
@@ -117,6 +119,61 @@ void update(float dt) {
 // Drawing
 // ---------------------------------------------------------------------------
 
+// Uniforms that are the same for every object in one frame: the camera and the lights
+void setFrameUniforms() {
+	glm::mat4 projection = glm::perspective(glm::radians(45.0f), (float)screenW / (float)screenH, 0.1f, 100.0f);
+	gShader->setMat4("projection", projection);
+	gShader->setMat4("view", camera.View());
+	glm::vec3 eye = camera.Position();
+	gShader->setVec3("viewPos", eye.x, eye.y, eye.z);
+
+	// Weak light from the room, coming from the front, from above and a bit from the right
+	gShader->setVec3("ambient", 0.3f, 0.3f, 0.32f);
+	gShader->setVec3("dirLight.direction", -0.3f, -0.5f, -1.0f);
+	gShader->setVec3("dirLight.color", 0.7f, 0.7f, 0.7f);
+
+	// Warm bulb; with these factors the light reaches only about 7 units, so it lights the showcase
+	gShader->setVec3("pointLight.position", LIGHT_POS.x, LIGHT_POS.y, LIGHT_POS.z);
+	gShader->setVec3("pointLight.color", 1.0f, 0.85f, 0.6f);
+	gShader->setFloat("pointLight.constant", 1.0f);
+	gShader->setFloat("pointLight.linear", 0.7f);
+	gShader->setFloat("pointLight.quadratic", 1.8f);
+
+	// Default for every object; an object that needs something else changes it and sets it back
+	gShader->setInt("unlit", 0);
+	gShader->setFloat("alpha", 1.0f);
+}
+
+// Sets the matrices and the material of one object and draws it.
+// The normal matrix keeps the normals at a right angle to the surface when the object is scaled unevenly.
+void drawMesh(Mesh* mesh, const glm::mat4& model, glm::vec3 color, float specular = 0.3f, float shininess = 32.0f) {
+	gShader->setMat4("model", model);
+	gShader->setMat3("normalMatrix", glm::transpose(glm::inverse(glm::mat3(model))));
+	gShader->setVec3("material.color", color.r, color.g, color.b);
+	gShader->setFloat("material.specular", specular);
+	gShader->setFloat("material.shininess", shininess);
+	mesh->Draw();
+}
+
+// Box given by its center and size in the world. Almost the whole machine is drawn with this.
+void drawBox(glm::vec3 center, glm::vec3 size, glm::vec3 color, float specular = 0.3f, float shininess = 32.0f) {
+	glm::mat4 model = glm::translate(glm::mat4(1.0f), center);
+	model = glm::scale(model, size);
+	drawMesh(gBox, model, color, specular, shininess);
+}
+
+// Large flat box under the machine; its top is just under y = 0, where the machine stands
+void drawFloor() {
+	drawBox(glm::vec3(0.0f, -0.06f, 0.0f), glm::vec3(20.0f, 0.1f, 20.0f), glm::vec3(0.36f, 0.34f, 0.33f), 0.1f, 8.0f);
+}
+
+// The bulb gives the light, so it is not lit itself: it has its full color everywhere
+void drawLightBulb() {
+	gShader->setInt("unlit", 1);
+	drawBox(LIGHT_POS + glm::vec3(0.0f, 0.03f, 0.0f), glm::vec3(0.3f, 0.02f, 0.06f), glm::vec3(1.0f, 0.92f, 0.75f));
+	gShader->setInt("unlit", 0);
+}
+
 // Depth test and face culling as the user switched them with Z and X.
 // Called at the start of every frame, so anything that changes them for a moment is undone.
 void applyDepthAndCulling() {
@@ -134,22 +191,19 @@ void applyDepthAndCulling() {
 void drawScene() {
 	applyDepthAndCulling();
 
-	// The depth buffer is cleared too, otherwise the old frame would hide the new one
 	glClearColor(0.12f, 0.13f, 0.16f, 1.0f);
 	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
 	gShader->Activate();
+	setFrameUniforms();
 
-	glm::mat4 projection = glm::perspective(glm::radians(45.0f), (float)screenW / (float)screenH, 0.1f, 100.0f);
-	gShader->setMat4("projection", projection);
-	gShader->setMat4("view", camera.View());
+	drawFloor();
+	drawLightBulb();
 
-	glm::mat4 model = glm::mat4(1.0f);
-	model = glm::translate(model, glm::vec3(0.0f, 1.0f, 0.0f));
+	// Test object: a cube turning under the bulb, to see how the light on its faces changes
+	glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.5f, 0.0f));
 	model = glm::rotate(model, glm::radians(rotationAngle), glm::vec3(0.0f, 1.0f, 0.0f));
-	gShader->setMat4("model", model);
-
-	gBox->Draw();
+	drawMesh(gBox, model, glm::vec3(0.8f, 0.45f, 0.3f), 0.6f, 32.0f);
 }
 
 // ---------------------------------------------------------------------------
