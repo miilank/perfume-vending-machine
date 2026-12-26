@@ -17,9 +17,32 @@
 // ---------------------------------------------------------------------------
 const double TARGET_FPS = 75.0;
 const double TARGET_FRAME_TIME = 1.0 / TARGET_FPS;
-const float ROTATION_SPEED = 45.0f;   // degrees per second
+// const float ROTATION_SPEED = 45.0f;   // degrees per second
 // The bulb in the showcase, just under the top of the machine
 const glm::vec3 LIGHT_POS(0.0f, 1.85f, 0.05f);
+
+const int PERFUME_COUNT = 5;
+// Color of every perfume: its button, bottle and spray
+const glm::vec3 PERFUME_COLORS[PERFUME_COUNT] = {
+	glm::vec3(235 / 255.0f, 200 / 255.0f,  50 / 255.0f),
+	glm::vec3(225 / 255.0f, 110 / 255.0f, 150 / 255.0f),
+	glm::vec3(90 / 255.0f, 170 / 255.0f, 100 / 255.0f),
+	glm::vec3(70 / 255.0f, 140 / 255.0f, 220 / 255.0f),
+	glm::vec3(140 / 255.0f,  80 / 255.0f, 180 / 255.0f),
+};
+
+// The machine is 1.2 wide, 0.8 deep and 2.0 high, standing on the floor in the middle of the scene.
+// The front of the lower part (screen, buttons, slots) is at z = FRONT_Z.
+const float FRONT_Z = 0.4f;
+
+// Centers (x, y) of the coin slot and of the card reader on the front panel
+const glm::vec2 COIN_SLOT(0.16f, 0.6f);
+const glm::vec2 CARD_READER(0.37f, 0.58f);
+
+const glm::vec3 BODY_COLOR(0.22f, 0.25f, 0.30f);
+const glm::vec3 TRIM_COLOR(0.14f, 0.15f, 0.18f);
+const glm::vec3 METAL_COLOR(0.62f, 0.64f, 0.68f);
+const glm::vec3 SLOT_COLOR(0.02f, 0.02f, 0.02f);
 
 // ---------------------------------------------------------------------------
 // Types
@@ -34,7 +57,7 @@ Shader* gShader = nullptr;
 Mesh* gQuad = nullptr;
 Mesh* gBox = nullptr;
 
-float rotationAngle = 0.0f;   // degrees
+// float rotationAngle = 0.0f;   // degrees
 
 // Switched with Z and X; applied at the start of every frame
 bool depthTestOn = true;
@@ -45,6 +68,7 @@ Camera camera(glm::vec3(0.0f, 1.0f, 0.0f), 3.0f, 90.0f, 12.0f);
 double lastMouseX = 0.0, lastMouseY = 0.0;
 bool firstMouse = true;
 
+int selected = -1;   // index of the selected perfume, -1 if none
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -56,6 +80,17 @@ int endProgram(std::string message) {
 	return -1;
 }
 
+// x of the column of perfume i: its bottle, nozzle and button are one above the other
+float columnX(int i) {
+	return -0.44f + 0.22f * i;
+}
+
+// Not selected perfumes are darker once one is selected
+glm::vec3 perfumeShade(int i, glm::vec3 color) {
+	if (selected >= 0 && i != selected) return color * 0.45f;
+	return color;
+}
+
 // ---------------------------------------------------------------------------
 // Game logic
 // ---------------------------------------------------------------------------
@@ -64,7 +99,7 @@ int endProgram(std::string message) {
 // Callbacks
 // ---------------------------------------------------------------------------
 
-// Esc closes the program in any state; Z and X switch depth test and face culling
+// Esc closes the program in any state; Z and X switch depth test and face culling; 1-5 select a perfume
 void keyCallback(GLFWwindow* window, int key, int scancode, int action, int mods) {
 	if (action != GLFW_PRESS) return;
 
@@ -74,6 +109,8 @@ void keyCallback(GLFWwindow* window, int key, int scancode, int action, int mods
 		depthTestOn = !depthTestOn;
 	if (key == GLFW_KEY_X)
 		faceCullingOn = !faceCullingOn;
+	if (key >= GLFW_KEY_1 && key <= GLFW_KEY_5)
+		selected = key - GLFW_KEY_1;
 }
 
 // Mouse movement turns the camera around the machine
@@ -112,7 +149,7 @@ void setupInput(GLFWwindow* window) {
 // Moves the time of the program forward by dt seconds
 void update(float dt) {
 	// Constant speed: the same number of degrees per second, no matter the FPS
-	rotationAngle += ROTATION_SPEED * dt;
+	// rotationAngle += ROTATION_SPEED * dt;
 }
 
 // ---------------------------------------------------------------------------
@@ -174,6 +211,38 @@ void drawLightBulb() {
 	gShader->setInt("unlit", 0);
 }
 
+// The cabinet. The lower block is solid and its front is the panel; above it is the showcase,
+// open at the front, where the glass will be. Parts that touch go a little into each other, and the
+// base, top and sides are a bit bigger, so two faces never lie in the same plane (they would flicker).
+void drawMachineBody() {
+	drawBox(glm::vec3(0.0f, 0.05f, 0.0f), glm::vec3(1.22f, 0.1f, 0.82f), TRIM_COLOR);      // base, y 0 - 0.1
+	drawBox(glm::vec3(0.0f, 1.95f, 0.0f), glm::vec3(1.22f, 0.1f, 0.82f), TRIM_COLOR);      // top, y 1.9 - 2.0
+	drawBox(glm::vec3(-0.575f, 1.0f, 0.0f), glm::vec3(0.05f, 1.82f, 0.81f), BODY_COLOR);   // left side
+	drawBox(glm::vec3(0.575f, 1.0f, 0.0f), glm::vec3(0.05f, 1.82f, 0.81f), BODY_COLOR);    // right side
+	drawBox(glm::vec3(0.0f, 1.0f, -0.3725f), glm::vec3(1.12f, 1.82f, 0.045f), glm::vec3(0.42f, 0.40f, 0.46f)); // back wall
+	drawBox(glm::vec3(0.0f, 0.545f, 0.02f), glm::vec3(1.12f, 0.91f, 0.76f), BODY_COLOR);   // lower block, up to y 1.0
+	drawBox(glm::vec3(0.0f, 1.0025f, -0.005f), glm::vec3(1.12f, 0.015f, 0.71f), glm::vec3(0.75f, 0.74f, 0.72f)); // shelf
+}
+
+// One button under every bottle, sticking out of the panel
+void drawButtons() {
+	for (int i = 0; i < PERFUME_COUNT; i++) {
+		glm::vec3 color = perfumeShade(i, PERFUME_COLORS[i]);
+		drawBox(glm::vec3(columnX(i), 0.84f, FRONT_Z + 0.015f), glm::vec3(0.12f, 0.07f, 0.03f), color, 0.5f, 32.0f);
+	}
+}
+
+// Coin slot (metal plate with a vertical slit) and card reader (box with a slot on top).
+// The slits are thin dark boxes that stick out a little, so they never fight with the face behind them.
+void drawPaymentDevices() {
+	drawBox(glm::vec3(COIN_SLOT, FRONT_Z + 0.01f), glm::vec3(0.1f, 0.2f, 0.02f), METAL_COLOR, 0.8f, 64.0f);
+	drawBox(glm::vec3(COIN_SLOT, FRONT_Z + 0.02f), glm::vec3(0.014f, 0.11f, 0.004f), SLOT_COLOR);
+
+	// The reader is 0.22 high, so its top is 0.11 above its center
+	drawBox(glm::vec3(CARD_READER, FRONT_Z + 0.03f), glm::vec3(0.2f, 0.22f, 0.06f), TRIM_COLOR, 0.6f, 32.0f);
+	drawBox(glm::vec3(CARD_READER.x, CARD_READER.y + 0.11f, FRONT_Z + 0.03f), glm::vec3(0.18f, 0.004f, 0.012f), SLOT_COLOR);
+}
+
 // Depth test and face culling as the user switched them with Z and X.
 // Called at the start of every frame, so anything that changes them for a moment is undone.
 void applyDepthAndCulling() {
@@ -198,12 +267,10 @@ void drawScene() {
 	setFrameUniforms();
 
 	drawFloor();
+	drawMachineBody();
+	drawButtons();
+	drawPaymentDevices();
 	drawLightBulb();
-
-	// Test object: a cube turning under the bulb, to see how the light on its faces changes
-	glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.5f, 0.0f));
-	model = glm::rotate(model, glm::radians(rotationAngle), glm::vec3(0.0f, 1.0f, 0.0f));
-	drawMesh(gBox, model, glm::vec3(0.8f, 0.45f, 0.3f), 0.6f, 32.0f);
 }
 
 // ---------------------------------------------------------------------------
