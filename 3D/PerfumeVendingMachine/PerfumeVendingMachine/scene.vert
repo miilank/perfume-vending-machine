@@ -14,11 +14,25 @@ uniform mat4 view;
 uniform mat4 projection;
 uniform mat3 normalMatrix;   // turns normals with the object, without bending them when it is scaled
 
+uniform int billboard;       // 1 = a quad that always faces the camera (spray clouds)
+uniform vec3 billboardCenter;
+uniform vec2 billboardSize;
+uniform vec3 camRight;       // right and up directions of the camera, in the world
+uniform vec3 camUp;
+
 void main()
 {
-	vec4 worldPos = model * vec4(aPos, 1.0);
-	FragPos = worldPos.xyz;
+	vec3 worldPos;
+	if (billboard == 1) {
+		// The corner of the quad is put along the camera's right and up, so the quad faces the camera
+		worldPos = billboardCenter + camRight * aPos.x * billboardSize.x + camUp * aPos.y * billboardSize.y;
+	}
+	else {
+		worldPos = vec3(model * vec4(aPos, 1.0));
+	}
+
+	FragPos = worldPos;
 	Normal = normalMatrix * aNormal;
 	TexCoord = aTex;
-	gl_Position = projection * view * worldPos;
+	gl_Position = projection * view * vec4(worldPos, 1.0);
 }

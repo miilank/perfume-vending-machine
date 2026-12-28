@@ -82,6 +82,13 @@ enum MachineState {
 	STATE_SPRAYING         // spray animation
 };
 
+// One cloud of spray in one frame: where it is, how big and how visible
+struct SprayCloud {
+	glm::vec3 pos;
+	float size;
+	float alpha;
+};
+
 // ---------------------------------------------------------------------------
 // Global state
 // ---------------------------------------------------------------------------
@@ -131,6 +138,8 @@ bool coinAnimActive = false;
 float coinAnimT = 0.0f;
 float cardT = 0.0f;
 float sprayT = 0.0f;
+
+Texture* texSpray = nullptr;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -585,6 +594,51 @@ void drawErrorFlash() {
 	gShader->setFloat("alpha", 1.0f);
 }
 
+// Spray: three clouds in the color of the perfume leave the nozzle 0.2 s apart,
+// one to the left, one straight and one to the right; each grows and fades out
+void drawSpray() {
+	if (state != STATE_SPRAYING) return;
+
+	glm::vec3 nozzleTip(columnX(selected), 0.94f, FRONT_Z + 0.05f);
+	std::vector<SprayCloud> clouds;
+	for (int k = 0; k < 3; k++) {
+		float t = (sprayT - k * 0.2f) / 1.1f;
+		if (t <= 0.0f || t >= 1.0f) continue;
+		glm::vec3 pos = nozzleTip + glm::vec3((k - 1) * 0.12f * t, 0.05f * t, 0.6f * t);
+		clouds.push_back({ pos, 0.06f + 0.5f * t, 0.9f * (1.0f - t) });
+	}
+
+	// Transparent objects go from the farthest to the nearest, so the near ones are mixed over the far ones
+	glm::vec3 eye = camera.Position();
+	std::sort(clouds.begin(), clouds.end(), [eye](const SprayCloud& a, const SprayCloud& b) {
+		return glm::length(a.pos - eye) > glm::length(b.pos - eye);
+		});
+
+	// Right and up of the camera in the world are the first two rows of the view matrix
+	glm::mat4 view = camera.View();
+	gShader->setVec3("camRight", view[0][0], view[1][0], view[2][0]);
+	gShader->setVec3("camUp", view[0][1], view[1][1], view[2][1]);
+
+	glm::vec3 tint = glm::mix(glm::vec3(1.0f), PERFUME_COLORS[selected], 0.6f);
+	glDepthMask(GL_FALSE);
+	gShader->setInt("billboard", 1);
+	gShader->setInt("unlit", 1);
+	gShader->setInt("useTexture", 1);
+	texSpray->Bind();
+	for (const SprayCloud& c : clouds) {
+		gShader->setVec3("billboardCenter", c.pos.x, c.pos.y, c.pos.z);
+		gShader->setVec2("billboardSize", c.size, c.size);
+		gShader->setFloat("alpha", c.alpha);
+		drawMesh(gQuad, glm::mat4(1.0f), tint);
+	}
+
+	gShader->setInt("billboard", 0);
+	gShader->setInt("unlit", 0);
+	gShader->setInt("useTexture", 0);
+	gShader->setFloat("alpha", 1.0f);
+	glDepthMask(GL_TRUE);
+}
+
 // Semi-transparent name label in the top right corner, in screen pixels like in the 2D project.
 // Drawn last and with the depth test off, so nothing in the scene can cover it.
 void drawNameLabel() {
@@ -639,8 +693,10 @@ void drawScene() {
 	drawCoin();
 	drawCard();
 
+	// Transparent: the glass and the flash are on the machine, the spray is in front of it
 	drawGlass();
 	drawErrorFlash();
+	drawSpray();
 
 	drawNameLabel();
 }
@@ -677,6 +733,8 @@ void createResources() {
 	texCoin = new Texture("res/coin.png", GL_TEXTURE_2D, GL_TEXTURE0);
 	texCard = new Texture("res/card.png", GL_TEXTURE_2D, GL_TEXTURE0);
 
+	texSpray = new Texture("res/spray_cloud.png", GL_TEXTURE_2D, GL_TEXTURE0);
+
 	// Transparency: a new pixel is mixed with what is already drawn, using its alpha
 	glEnable(GL_BLEND);
 	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -691,8 +749,7 @@ void deleteResources() {
 		delete m;
 	}
 
-	Texture* textures[] = { texScreen, texDigits, texLabelPrice, texLabelPaid, texLabelRsd, texName, texCoin, texCard };
-	for (Texture* t : textures) {
+	Texture* textures[] = { texScreen, texDigits, texLabelPrice, texLabelPaid, texLabelRsd, texName, texCoin, texCard, texSpray };	for (Texture* t : textures) {
 		t->Delete();
 		delete t;
 	}
@@ -719,6 +776,8 @@ int main()
 	glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
 	glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
 	glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+	// The full screen window stays visible when another monitor or window gets the focus
+	glfwWindowHint(GLFW_AUTO_ICONIFY, GLFW_FALSE);
 
 	GLFWmonitor* monitor = glfwGetPrimaryMonitor();
 	const GLFWvidmode* mode = glfwGetVideoMode(monitor);
