@@ -3,12 +3,14 @@
 
 #include <iostream>
 #include <string>
+#include <vector>
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "shaderClass.h"
 #include "Mesh.h"
+#include "Model.h"
 
 #include "Camera.h"
 
@@ -56,6 +58,8 @@ int screenW = 1920, screenH = 1080;
 Shader* gShader = nullptr;
 Mesh* gQuad = nullptr;
 Mesh* gBox = nullptr;
+Model* gBottle = nullptr;    // perfume bottle loaded from a file
+Mesh* gCylinder = nullptr;   // radius 1, from y = 0 to y = 1
 
 // float rotationAngle = 0.0f;   // degrees
 
@@ -243,6 +247,31 @@ void drawPaymentDevices() {
 	drawBox(glm::vec3(CARD_READER.x, CARD_READER.y + 0.11f, FRONT_Z + 0.03f), glm::vec3(0.18f, 0.004f, 0.012f), SLOT_COLOR);
 }
 
+// Bottles stand on the shelf. The model has three parts: the bottle, the cap and the ring under the cap.
+// The bottle gets the color of its perfume, the cap and the ring are gold.
+void drawBottles() {
+	if (gBottle->meshes.empty()) return;
+
+	for (int i = 0; i < PERFUME_COUNT; i++) {
+		glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(columnX(i), 1.01f, -0.02f));
+		model = model * gBottle->FitToHeight(0.36f);
+		drawMesh(gBottle->meshes[0], model, perfumeShade(i, PERFUME_COLORS[i]), 0.9f, 64.0f);
+		for (size_t k = 1; k < gBottle->meshes.size(); k++)
+			drawMesh(gBottle->meshes[k], model, glm::vec3(0.85f, 0.75f, 0.45f), 0.9f, 64.0f);
+	}
+}
+
+// Nozzles above the buttons; the spray will come out of them
+void drawNozzles() {
+	for (int i = 0; i < PERFUME_COUNT; i++) {
+		// The cylinder stands along y; turned by 90 degrees around x it points out of the panel (+z)
+		glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(columnX(i), 0.94f, FRONT_Z));
+		model = glm::rotate(model, glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+		model = glm::scale(model, glm::vec3(0.018f, 0.05f, 0.018f));
+		drawMesh(gCylinder, model, METAL_COLOR, 0.8f, 64.0f);
+	}
+}
+
 // Depth test and face culling as the user switched them with Z and X.
 // Called at the start of every frame, so anything that changes them for a moment is undone.
 void applyDepthAndCulling() {
@@ -270,6 +299,8 @@ void drawScene() {
 	drawMachineBody();
 	drawButtons();
 	drawPaymentDevices();
+	drawBottles();
+	drawNozzles();
 	drawLightBulb();
 }
 
@@ -281,13 +312,22 @@ void createResources() {
 	gShader = new Shader("scene.vert", "scene.frag");
 	gQuad = createQuad();
 	gBox = createBox();
+
+	gBottle = new Model("res/Bottle_01.obj");
+
+	// Cylinder: bottom, side and top
+	std::vector<glm::vec2> cylinderProfile = { { 0.0f, 0.0f },{ 1.0f, 0.0f },{ 1.0f, 1.0f },{ 0.0f, 1.0f } };
+	gCylinder = createRoundShape(cylinderProfile, 32);
 }
 
 void deleteResources() {
-	gQuad->Delete();
-	delete gQuad;
-	gBox->Delete();
-	delete gBox;
+	gBottle->Delete();
+	delete gBottle;
+	Mesh* meshes[] = { gQuad, gBox, gCylinder };
+	for (Mesh* m : meshes) {
+		m->Delete();
+		delete m;
+	}
 	gShader->Delete();
 	delete gShader;
 }

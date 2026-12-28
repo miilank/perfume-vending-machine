@@ -1,5 +1,9 @@
 #include "Mesh.h"
 
+#include <glm/gtc/constants.hpp>
+
+#include <cmath>
+
 // Same order as in the 2D project: the VAO is bound first, so it remembers the EBO,
 // then the attributes are described: 0 = position, 1 = normal, 2 = texture coordinate
 Mesh::Mesh(std::vector<GLfloat>& vertices, std::vector<GLuint>& indices)
@@ -83,6 +87,44 @@ Mesh* createBox()
 		addVertex(v, center - right * 0.5f + up * 0.5f, n, glm::vec2(0.0f, 1.0f));
 
 		idx.insert(idx.end(), { first, first + 1, first + 2, first, first + 2, first + 3 });
+	}
+	return new Mesh(v, idx);
+}
+
+Mesh* createRoundShape(const std::vector<glm::vec2>& profile, int segments)
+{
+	std::vector<GLfloat> v;
+	std::vector<GLuint> idx;
+
+	for (size_t k = 0; k + 1 < profile.size(); k++)
+	{
+		glm::vec2 a = profile[k];       // lower point of this part of the profile
+		glm::vec2 b = profile[k + 1];   // upper point
+
+		// Normal of this part in the profile plane: the part (dr, dy) turned by 90 degrees outward
+		glm::vec2 d = b - a;
+		glm::vec2 n2 = glm::normalize(glm::vec2(d.y, -d.x));
+
+		// Two rings of vertices (a and b) for every angle; every part has its own vertices,
+		// so the normals are sharp where two parts meet
+		GLuint first = (GLuint)(v.size() / 8);
+		for (int s = 0; s <= segments; s++)
+		{
+			float angle = glm::two_pi<float>() * s / segments;
+			float c = cos(angle), sn = sin(angle);
+			glm::vec3 normal(n2.x * c, n2.y, n2.x * sn);
+			float u = (float)s / segments;
+			addVertex(v, glm::vec3(a.x * c, a.y, a.x * sn), normal, glm::vec2(u, (float)k / (profile.size() - 1)));
+			addVertex(v, glm::vec3(b.x * c, b.y, b.x * sn), normal, glm::vec2(u, (float)(k + 1) / (profile.size() - 1)));
+		}
+
+		// One quad (two triangles) between angle s and s+1, counter-clockwise from outside
+		for (int s = 0; s < segments; s++)
+		{
+			GLuint a0 = first + 2 * s, b0 = a0 + 1;
+			GLuint a1 = a0 + 2, b1 = a0 + 3;
+			idx.insert(idx.end(), { a0, b0, a1, a1, b0, b1 });
+		}
 	}
 	return new Mesh(v, idx);
 }

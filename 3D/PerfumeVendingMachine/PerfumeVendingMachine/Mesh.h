@@ -30,5 +30,10 @@ public:
 Mesh* createQuad();
 // 1x1x1 box centered at (0,0,0); every face has its own 4 vertices and normal
 Mesh* createBox();
+// Round shape made by turning a profile around the y axis. The profile is the right half
+// of the outline: a list of (distance from the y axis, height) points from the bottom to the top.
+// It is turned in a full circle around the y axis. The first and the last point lie on the axis
+// (distance 0), so the bottom and the top are closed.
+Mesh* createRoundShape(const std::vector<glm::vec2>& profile, int segments);
 
 #endif
