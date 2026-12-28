@@ -12,6 +12,7 @@
 #include "Mesh.h"
 #include "Model.h"
 
+#include "Texture.h"
 #include "Camera.h"
 
 // ---------------------------------------------------------------------------
@@ -46,6 +47,12 @@ const glm::vec3 TRIM_COLOR(0.14f, 0.15f, 0.18f);
 const glm::vec3 METAL_COLOR(0.62f, 0.64f, 0.68f);
 const glm::vec3 SLOT_COLOR(0.02f, 0.02f, 0.02f);
 
+const int PRICES[PERFUME_COUNT] = { 100, 150, 100, 150, 200 };
+
+// Info screen on the left of the panel; the same 380:240 shape as its images
+const glm::vec3 SCREEN_CENTER(-0.25f, 0.575f, FRONT_Z);
+const glm::vec2 SCREEN_SIZE(0.46f, 0.29f);
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -73,6 +80,16 @@ double lastMouseX = 0.0, lastMouseY = 0.0;
 bool firstMouse = true;
 
 int selected = -1;   // index of the selected perfume, -1 if none
+
+int paid = 0;   // money put into the machine for the selected perfume
+
+// Images from the 2D project; info 0 is "Choose a perfume", 1-5 describe the perfumes
+Texture* texScreen = nullptr;
+Texture* texInfo[PERFUME_COUNT + 1] = { nullptr };
+Texture* texDigits = nullptr;
+Texture* texLabelPrice = nullptr;
+Texture* texLabelPaid = nullptr;
+Texture* texLabelRsd = nullptr;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -183,6 +200,8 @@ void setFrameUniforms() {
 	// Default for every object; an object that needs something else changes it and sets it back
 	gShader->setInt("unlit", 0);
 	gShader->setFloat("alpha", 1.0f);
+	gShader->setInt("useTexture", 0);
+	gShader->setVec4("uvRect", 0.0f, 0.0f, 1.0f, 1.0f);
 }
 
 // Sets the matrices and the material of one object and draws it.
@@ -272,6 +291,64 @@ void drawNozzles() {
 	}
 }
 
+// Image on a quad facing +z, given by its center and size. Unlit, so it shines like a display.
+// The tint and the UV rectangle work the same as in the 2D project.
+void drawImage(Texture& tex, glm::vec3 center, glm::vec2 size, glm::vec3 tint = glm::vec3(1.0f),
+	float alpha = 1.0f, glm::vec4 uvRect = glm::vec4(0.0f, 0.0f, 1.0f, 1.0f)) {
+	glm::mat4 model = glm::translate(glm::mat4(1.0f), center);
+	model = glm::scale(model, glm::vec3(size, 1.0f));
+
+	gShader->setInt("unlit", 1);
+	gShader->setInt("useTexture", 1);
+	gShader->setFloat("alpha", alpha);
+	gShader->setVec4("uvRect", uvRect.x, uvRect.y, uvRect.z, uvRect.w);
+	tex.Bind();
+	drawMesh(gQuad, model, tint);
+
+	gShader->setInt("unlit", 0);
+	gShader->setInt("useTexture", 0);
+	gShader->setFloat("alpha", 1.0f);
+	gShader->setVec4("uvRect", 0.0f, 0.0f, 1.0f, 1.0f);
+}
+
+// Text that never changes ("Price", "Paid", "RSD") is a ready image. It is drawn on the panel
+// starting at x, with the given height and its own aspect ratio; returns the right edge.
+float drawLabel(Texture& tex, float x, float yCenter, float h) {
+	float w = h * tex.width / (float)tex.height;
+	drawImage(tex, glm::vec3(x + w / 2.0f, yCenter, FRONT_Z + 0.002f), glm::vec2(w, h));
+	return x + w;
+}
+
+// Amounts are built digit by digit from the atlas "0123456789./" (12 cells of 64x96 pixels).
+// Only the middle 70% of a cell is used, where the digit is, so the quads of two digits never overlap.
+float drawNumber(int value, float x, float yCenter, float h, glm::vec3 tint) {
+	std::string s = std::to_string(value);
+	float w = h * 64.0f / 96.0f * 0.7f;
+	for (char c : s) {
+		int idx = c - '0';
+		glm::vec4 uv(idx / 12.0f + 0.15f / 12.0f, 0.0f, 0.7f / 12.0f, 1.0f);
+		drawImage(*texDigits, glm::vec3(x + w / 2.0f, yCenter, FRONT_Z + 0.002f), glm::vec2(w, h), tint, 1.0f, uv);
+		x += w;
+	}
+	return x;
+}
+
+// Info screen on the left of the panel, with the price and the paid amount under it
+void drawScreen() {
+	drawImage(*texScreen, SCREEN_CENTER + glm::vec3(0.0f, 0.0f, 0.006f), SCREEN_SIZE);
+	drawImage(*texInfo[selected >= 0 ? selected + 1 : 0], SCREEN_CENTER + glm::vec3(0.0f, 0.0f, 0.007f), SCREEN_SIZE);
+
+	float rowPrice = 0.385f, rowPaid = 0.33f, labelH = 0.041f, digitH = 0.048f;
+	drawLabel(*texLabelPrice, -0.475f, rowPrice, labelH);
+	if (selected >= 0) {
+		float x = drawNumber(PRICES[selected], -0.29f, rowPrice, digitH, glm::vec3(1.0f, 0.85f, 0.4f));
+		drawLabel(*texLabelRsd, x + 0.008f, rowPrice, labelH);
+	}
+	drawLabel(*texLabelPaid, -0.475f, rowPaid, labelH);
+	float x = drawNumber(paid, -0.29f, rowPaid, digitH, glm::vec3(0.55f, 1.0f, 0.6f));
+	drawLabel(*texLabelRsd, x + 0.008f, rowPaid, labelH);
+}
+
 // Glass in front of the showcase. It is transparent, so it is drawn after everything solid,
 // and it does not write into the depth buffer, so it never hides what is drawn after it.
 void drawGlass() {
@@ -316,6 +393,7 @@ void drawScene() {
 	drawBottles();
 	drawNozzles();
 	drawLightBulb();
+	drawScreen();
 
 	drawGlass();
 }
@@ -335,6 +413,16 @@ void createResources() {
 	std::vector<glm::vec2> cylinderProfile = { { 0.0f, 0.0f },{ 1.0f, 0.0f },{ 1.0f, 1.0f },{ 0.0f, 1.0f } };
 	gCylinder = createRoundShape(cylinderProfile, 32);
 
+	texScreen = new Texture("res/screen.png", GL_TEXTURE_2D, GL_TEXTURE0);
+	for (int i = 0; i <= PERFUME_COUNT; i++)
+		texInfo[i] = new Texture(("res/info_" + std::to_string(i) + ".png").c_str(), GL_TEXTURE_2D, GL_TEXTURE0);
+	texDigits = new Texture("res/digits.png", GL_TEXTURE_2D, GL_TEXTURE0);
+	texLabelPrice = new Texture("res/label_price.png", GL_TEXTURE_2D, GL_TEXTURE0);
+	texLabelPaid = new Texture("res/label_paid.png", GL_TEXTURE_2D, GL_TEXTURE0);
+	texLabelRsd = new Texture("res/label_rsd.png", GL_TEXTURE_2D, GL_TEXTURE0);
+	// Every texture uses unit 0, so the sampler is set once
+	texScreen->texUnit(*gShader, "tex0", 0);
+
 	// Transparency: a new pixel is mixed with what is already drawn, using its alpha
 	glEnable(GL_BLEND);
 	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -348,6 +436,17 @@ void deleteResources() {
 		m->Delete();
 		delete m;
 	}
+
+	Texture* textures[] = { texScreen, texDigits, texLabelPrice, texLabelPaid, texLabelRsd };
+	for (Texture* t : textures) {
+		t->Delete();
+		delete t;
+	}
+	for (Texture* t : texInfo) {
+		t->Delete();
+		delete t;
+	}
+
 	gShader->Delete();
 	delete gShader;
 }
@@ -380,6 +479,7 @@ int main()
 
 	setupInput(window);
 	createResources();
+	glfwFocusWindow(window);
 
 	double lastFrame = glfwGetTime();
 	while (!glfwWindowShouldClose(window))
