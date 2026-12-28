@@ -2,6 +2,7 @@
 #include <GLFW/glfw3.h>
 
 #include <iostream>
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -53,9 +54,33 @@ const int PRICES[PERFUME_COUNT] = { 100, 150, 100, 150, 200 };
 const glm::vec3 SCREEN_CENTER(-0.25f, 0.575f, FRONT_Z);
 const glm::vec2 SCREEN_SIZE(0.46f, 0.29f);
 
+const int COIN_VALUE = 50;
+
+const float COIN_ANIM_TIME = 0.6f;     // coin flying into the slot
+const float CARD_MOVE_TIME = 0.5f;     // card moving into the reader
+const float CARD_PROCESS_TIME = 1.0f;  // card waiting in the reader
+const float SPRAY_TIME = 1.5f;
+const float BUTTON_PRESS_TIME = 0.18f;
+const float ERROR_TIME = 0.6f;
+
+const float COIN_RADIUS = 0.045f;
+const float COIN_THICKNESS = 0.008f;
+
+Texture* texCoin = nullptr;
+Texture* texCard = nullptr;
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
+
+enum MachineState {
+	STATE_IDLE,            // nothing selected
+	STATE_SELECTED,        // perfume selected, nothing paid yet
+	STATE_PAYING,          // part of the price paid with coins
+	STATE_CARD_PROCESSING, // card is in the reader
+	STATE_READY,           // paid, waiting for the button
+	STATE_SPRAYING         // spray animation
+};
 
 // ---------------------------------------------------------------------------
 // Global state
@@ -94,6 +119,19 @@ Texture* texLabelRsd = nullptr;
 // Shader for the name label, which is drawn in screen pixels over the scene
 Shader* gOverlay = nullptr;
 Texture* texName = nullptr;
+
+MachineState state = STATE_IDLE;
+
+// Timers that count down to zero; while they are above zero something is shown
+float buttonPressTimer[PERFUME_COUNT] = { 0 };
+float errorTimer = 0.0f;
+
+// Animations: how long they have been running
+bool coinAnimActive = false;
+float coinAnimT = 0.0f;
+float cardT = 0.0f;
+float sprayT = 0.0f;
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -119,11 +157,83 @@ glm::vec3 perfumeShade(int i, glm::vec3 color) {
 // Game logic
 // ---------------------------------------------------------------------------
 
+// While something is animating the machine ignores new actions,
+// so two things can never start at the same time
+bool isBusy() {
+	return coinAnimActive || state == STATE_CARD_PROCESSING || state == STATE_SPRAYING;
+}
+
+void showError() {
+	errorTimer = ERROR_TIME;
+}
+
+// Back to the start after a purchase, ready for the next customer
+void resetMachine() {
+	state = STATE_IDLE;
+	selected = -1;
+	paid = 0;
+}
+
+// The perfume can be chosen or changed only before anything is paid
+void selectPerfume(int i) {
+	if (state == STATE_IDLE || state == STATE_SELECTED) {
+		selected = i;
+		state = STATE_SELECTED;
+	}
+	else if (i != selected) {
+		showError();
+	}
+}
+
+void startSpray() {
+	state = STATE_SPRAYING;
+	sprayT = 0.0f;
+}
+
+// A button has two roles: before paying it selects the perfume,
+// after paying the button of the selected perfume starts the spray
+void pressButton(int i) {
+	buttonPressTimer[i] = BUTTON_PRESS_TIME;
+	if (isBusy()) return;
+
+	if (state == STATE_READY) {
+		if (i == selected) startSpray();
+		else showError();
+	}
+	else if (state == STATE_PAYING) {
+		showError();
+	}
+	else {
+		selectPerfume(i);
+	}
+}
+
+// The coin only starts flying here; the money is added in update() when it reaches the slot
+void insertCoin() {
+	if (selected < 0 || paid >= PRICES[selected] || isBusy()) {
+		showError();
+		return;
+	}
+	coinAnimActive = true;
+	coinAnimT = 0.0f;
+}
+
+// The card goes into the reader; update() finishes the payment
+void useCard() {
+	if (selected < 0 || paid >= PRICES[selected] || isBusy()) {
+		showError();
+		return;
+	}
+	state = STATE_CARD_PROCESSING;
+	cardT = 0.0f;
+}
+
 // ---------------------------------------------------------------------------
 // Callbacks
 // ---------------------------------------------------------------------------
 
-// Esc closes the program in any state; Z and X switch depth test and face culling; 1-5 select a perfume
+// Esc closes the program in any state; Z and X switch depth test and face culling.
+// 1-5 are the five buttons, C inserts a coin, K uses the card, Space presses the selected button.
 void keyCallback(GLFWwindow* window, int key, int scancode, int action, int mods) {
 	if (action != GLFW_PRESS) return;
 
@@ -133,8 +243,15 @@ void keyCallback(GLFWwindow* window, int key, int scancode, int action, int mods
 		depthTestOn = !depthTestOn;
 	if (key == GLFW_KEY_X)
 		faceCullingOn = !faceCullingOn;
+
 	if (key >= GLFW_KEY_1 && key <= GLFW_KEY_5)
-		selected = key - GLFW_KEY_1;
+		pressButton(key - GLFW_KEY_1);
+	if (key == GLFW_KEY_C)
+		insertCoin();
+	if (key == GLFW_KEY_K)
+		useCard();
+	if (key == GLFW_KEY_SPACE && selected >= 0)
+		pressButton(selected);
 }
 
 // Mouse movement turns the camera around the machine
@@ -169,11 +286,45 @@ void setupInput(GLFWwindow* window) {
 // ---------------------------------------------------------------------------
 // Update
 // ---------------------------------------------------------------------------
-
-// Moves the time of the program forward by dt seconds
+// Moves the time of the program forward by dt. Timers run out, animations progress,
+// and when an animation ends the machine moves to its next phase.
+// Drawing only shows what this function decided.
 void update(float dt) {
 	// Constant speed: the same number of degrees per second, no matter the FPS
 	// rotationAngle += ROTATION_SPEED * dt;
+
+	for (int i = 0; i < PERFUME_COUNT; i++)
+		buttonPressTimer[i] = (std::max)(0.0f, buttonPressTimer[i] - dt);
+	errorTimer = (std::max)(0.0f, errorTimer - dt);
+
+	// Coin reached the slot: add the money, then either ready or waiting for more
+	if (coinAnimActive) {
+		coinAnimT += dt;
+		if (coinAnimT >= COIN_ANIM_TIME) {
+			coinAnimActive = false;
+			paid += COIN_VALUE;
+			if (paid >= PRICES[selected])
+				state = STATE_READY;
+			else
+				state = STATE_PAYING;
+		}
+	}
+
+	// Card finished: it pays whatever is left, no matter how many coins went in before
+	if (state == STATE_CARD_PROCESSING) {
+		cardT += dt;
+		if (cardT >= CARD_MOVE_TIME + CARD_PROCESS_TIME) {
+			paid = PRICES[selected];
+			state = STATE_READY;
+		}
+	}
+
+	// Spray finished: the purchase is over
+	if (state == STATE_SPRAYING) {
+		sprayT += dt;
+		if (sprayT >= SPRAY_TIME)
+			resetMachine();
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -250,11 +401,12 @@ void drawMachineBody() {
 	drawBox(glm::vec3(0.0f, 1.0025f, -0.005f), glm::vec3(1.12f, 0.015f, 0.71f), glm::vec3(0.75f, 0.74f, 0.72f)); // shelf
 }
 
-// One button under every bottle, sticking out of the panel
+// One button under every bottle, sticking out of the panel; a pressed one goes into the panel for a moment
 void drawButtons() {
 	for (int i = 0; i < PERFUME_COUNT; i++) {
 		glm::vec3 color = perfumeShade(i, PERFUME_COLORS[i]);
-		drawBox(glm::vec3(columnX(i), 0.84f, FRONT_Z + 0.015f), glm::vec3(0.12f, 0.07f, 0.03f), color, 0.5f, 32.0f);
+		float push = buttonPressTimer[i] > 0.0f ? 0.012f : 0.0f;
+		drawBox(glm::vec3(columnX(i), 0.84f, FRONT_Z + 0.015f - push), glm::vec3(0.12f, 0.07f, 0.03f), color, 0.5f, 32.0f);
 	}
 }
 
@@ -352,6 +504,58 @@ void drawScreen() {
 	drawLabel(*texLabelRsd, x + 0.008f, rowPaid, labelH);
 }
 
+// Mesh whose color comes from a texture, lit like everything else (coin, card)
+void drawTexturedMesh(Mesh* mesh, const glm::mat4& model, Texture& tex, float specular, float shininess) {
+	gShader->setInt("useTexture", 1);
+	tex.Bind();
+	drawMesh(mesh, model, glm::vec3(1.0f), specular, shininess);
+	gShader->setInt("useTexture", 0);
+}
+
+// Coin flying into the slot. It comes from the front facing the camera and turns by 90 degrees
+// around y on the way, so it goes into the vertical slit with its edge first.
+void drawCoin() {
+	if (!coinAnimActive) return;
+
+	float t = coinAnimT / COIN_ANIM_TIME;
+	glm::vec3 start(COIN_SLOT, 1.1f);
+	glm::vec3 end(COIN_SLOT, FRONT_Z - 0.05f);
+	glm::vec3 pos = glm::mix(start, end, t);
+	float angle = 90.0f * (std::min)(1.0f, t / 0.6f);   // the turn is finished at 60% of the way
+
+	// Position and turn of the whole coin; every part adds its own transformation to it
+	glm::mat4 coin = glm::translate(glm::mat4(1.0f), pos);
+	coin = glm::rotate(coin, glm::radians(angle), glm::vec3(0.0f, 1.0f, 0.0f));
+
+	// Edge: the cylinder is moved so its middle is at 0, scaled to the coin, and turned so its axis is z
+	glm::mat4 edge = glm::rotate(coin, glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+	edge = glm::scale(edge, glm::vec3(COIN_RADIUS, COIN_THICKNESS, COIN_RADIUS));
+	edge = glm::translate(edge, glm::vec3(0.0f, -0.5f, 0.0f));
+	drawMesh(gCylinder, edge, glm::vec3(0.85f, 0.65f, 0.2f), 0.8f, 64.0f);
+
+	// Two faces with the coin image: the front, and the back turned by 180 degrees.
+	// A little in front of the edge's caps, so they do not fight with them.
+	for (int side = 0; side < 2; side++) {
+		glm::mat4 face = glm::rotate(coin, glm::radians(180.0f * side), glm::vec3(0.0f, 1.0f, 0.0f));
+		face = glm::translate(face, glm::vec3(0.0f, 0.0f, COIN_THICKNESS / 2.0f + 0.0005f));
+		face = glm::scale(face, glm::vec3(2.0f * COIN_RADIUS, 2.0f * COIN_RADIUS, 1.0f));
+		drawTexturedMesh(gQuad, face, *texCoin, 0.8f, 64.0f);
+	}
+}
+
+// Card coming from the front and going down into the slot on top of the reader,
+// where it stays while the payment is processed
+void drawCard() {
+	if (state != STATE_CARD_PROCESSING) return;
+
+	float t = (std::min)(1.0f, cardT / CARD_MOVE_TIME);
+	glm::vec3 start(CARD_READER.x, 0.95f, 1.0f);
+	glm::vec3 end(CARD_READER.x, CARD_READER.y + 0.13f, FRONT_Z + 0.03f);   // 0.03 of it inside the reader
+	glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::mix(start, end, t));
+	model = glm::scale(model, glm::vec3(0.16f, 0.1f, 0.004f));             // the 256:160 shape of the image
+	drawTexturedMesh(gBox, model, *texCard, 0.4f, 32.0f);
+}
+
 // Glass in front of the showcase. It is transparent, so it is drawn after everything solid,
 // and it does not write into the depth buffer, so it never hides what is drawn after it.
 void drawGlass() {
@@ -364,6 +568,21 @@ void drawGlass() {
 
 	gShader->setFloat("alpha", 1.0f);
 	glDepthMask(GL_TRUE);
+}
+
+// Red flash over the screen when an action is not allowed; it fades out as the timer runs down.
+// It is transparent, so it is drawn with the glass, after the solid objects.
+void drawErrorFlash() {
+	if (errorTimer <= 0.0f) return;
+
+	gShader->setInt("unlit", 1);
+	gShader->setFloat("alpha", 0.35f * errorTimer / ERROR_TIME);
+	glm::mat4 model = glm::translate(glm::mat4(1.0f), SCREEN_CENTER + glm::vec3(0.0f, 0.0f, 0.008f));
+	model = glm::scale(model, glm::vec3(SCREEN_SIZE.x - 0.02f, SCREEN_SIZE.y - 0.02f, 1.0f));
+	drawMesh(gQuad, model, glm::vec3(0.9f, 0.1f, 0.1f));
+
+	gShader->setInt("unlit", 0);
+	gShader->setFloat("alpha", 1.0f);
 }
 
 // Semi-transparent name label in the top right corner, in screen pixels like in the 2D project.
@@ -417,8 +636,11 @@ void drawScene() {
 	drawNozzles();
 	drawLightBulb();
 	drawScreen();
+	drawCoin();
+	drawCard();
 
 	drawGlass();
+	drawErrorFlash();
 
 	drawNameLabel();
 }
@@ -452,6 +674,9 @@ void createResources() {
 	texName = new Texture("res/name_label.png", GL_TEXTURE_2D, GL_TEXTURE0);
 	texName->texUnit(*gOverlay, "tex0", 0);
 
+	texCoin = new Texture("res/coin.png", GL_TEXTURE_2D, GL_TEXTURE0);
+	texCard = new Texture("res/card.png", GL_TEXTURE_2D, GL_TEXTURE0);
+
 	// Transparency: a new pixel is mixed with what is already drawn, using its alpha
 	glEnable(GL_BLEND);
 	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -466,7 +691,7 @@ void deleteResources() {
 		delete m;
 	}
 
-	Texture* textures[] = { texScreen, texDigits, texLabelPrice, texLabelPaid, texLabelRsd, texName };
+	Texture* textures[] = { texScreen, texDigits, texLabelPrice, texLabelPaid, texLabelRsd, texName, texCoin, texCard };
 	for (Texture* t : textures) {
 		t->Delete();
 		delete t;
