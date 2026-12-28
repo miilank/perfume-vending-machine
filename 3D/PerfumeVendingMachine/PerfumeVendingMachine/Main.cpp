@@ -91,6 +91,9 @@ Texture* texLabelPrice = nullptr;
 Texture* texLabelPaid = nullptr;
 Texture* texLabelRsd = nullptr;
 
+// Shader for the name label, which is drawn in screen pixels over the scene
+Shader* gOverlay = nullptr;
+Texture* texName = nullptr;
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -363,6 +366,26 @@ void drawGlass() {
 	glDepthMask(GL_TRUE);
 }
 
+// Semi-transparent name label in the top right corner, in screen pixels like in the 2D project.
+// Drawn last and with the depth test off, so nothing in the scene can cover it.
+void drawNameLabel() {
+	glDisable(GL_DEPTH_TEST);
+
+	gOverlay->Activate();
+	gOverlay->setVec2("uScreen", (float)screenW, (float)screenH);
+	float margin = screenH * 0.02f;
+	float h = screenH * 0.045f;
+	float w = h * texName->width / (float)texName->height;
+	gOverlay->setVec2("uPos", screenW - margin - w / 2.0f, screenH - margin - h / 2.0f);
+	gOverlay->setVec2("uSize", w, h);
+	gOverlay->setFloat("uAlpha", 0.75f);
+	texName->Bind();
+	gQuad->Draw();
+
+	// The depth test goes back to what the user chose with Z
+	if (depthTestOn) glEnable(GL_DEPTH_TEST);
+}
+
 // Depth test and face culling as the user switched them with Z and X.
 // Called at the start of every frame, so anything that changes them for a moment is undone.
 void applyDepthAndCulling() {
@@ -376,7 +399,7 @@ void applyDepthAndCulling() {
 	glFrontFace(GL_CCW);
 }
 
-// Draws one frame: solid objects first, transparent ones at the end
+// Draws one frame: solid objects first, transparent ones after them, the name label over everything
 void drawScene() {
 	applyDepthAndCulling();
 
@@ -396,6 +419,8 @@ void drawScene() {
 	drawScreen();
 
 	drawGlass();
+
+	drawNameLabel();
 }
 
 // ---------------------------------------------------------------------------
@@ -404,6 +429,7 @@ void drawScene() {
 
 void createResources() {
 	gShader = new Shader("scene.vert", "scene.frag");
+	gOverlay = new Shader("overlay.vert", "overlay.frag");
 	gQuad = createQuad();
 	gBox = createBox();
 
@@ -423,6 +449,9 @@ void createResources() {
 	// Every texture uses unit 0, so the sampler is set once
 	texScreen->texUnit(*gShader, "tex0", 0);
 
+	texName = new Texture("res/name_label.png", GL_TEXTURE_2D, GL_TEXTURE0);
+	texName->texUnit(*gOverlay, "tex0", 0);
+
 	// Transparency: a new pixel is mixed with what is already drawn, using its alpha
 	glEnable(GL_BLEND);
 	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -437,7 +466,7 @@ void deleteResources() {
 		delete m;
 	}
 
-	Texture* textures[] = { texScreen, texDigits, texLabelPrice, texLabelPaid, texLabelRsd };
+	Texture* textures[] = { texScreen, texDigits, texLabelPrice, texLabelPaid, texLabelRsd, texName };
 	for (Texture* t : textures) {
 		t->Delete();
 		delete t;
@@ -449,6 +478,8 @@ void deleteResources() {
 
 	gShader->Delete();
 	delete gShader;
+	gOverlay->Delete();
+	delete gOverlay;
 }
 
 // ---------------------------------------------------------------------------

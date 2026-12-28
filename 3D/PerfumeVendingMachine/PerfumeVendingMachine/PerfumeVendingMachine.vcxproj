@@ -140,6 +140,8 @@
     </Manifest>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <None Include="overlay.frag" />
+    <None Include="overlay.vert" />
     <None Include="packages.config" />
     <None Include="scene.frag" />
     <None Include="scene.vert" />
