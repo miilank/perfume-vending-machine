@@ -272,6 +272,20 @@ void drawNozzles() {
 	}
 }
 
+// Glass in front of the showcase. It is transparent, so it is drawn after everything solid,
+// and it does not write into the depth buffer, so it never hides what is drawn after it.
+void drawGlass() {
+	glDepthMask(GL_FALSE);
+	gShader->setFloat("alpha", 0.2f);
+
+	glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 1.45f, FRONT_Z - 0.01f));
+	model = glm::scale(model, glm::vec3(1.1f, 0.9f, 1.0f));
+	drawMesh(gQuad, model, glm::vec3(0.8f, 0.9f, 1.0f), 1.0f, 128.0f);
+
+	gShader->setFloat("alpha", 1.0f);
+	glDepthMask(GL_TRUE);
+}
+
 // Depth test and face culling as the user switched them with Z and X.
 // Called at the start of every frame, so anything that changes them for a moment is undone.
 void applyDepthAndCulling() {
@@ -285,7 +299,7 @@ void applyDepthAndCulling() {
 	glFrontFace(GL_CCW);
 }
 
-// Draws one frame
+// Draws one frame: solid objects first, transparent ones at the end
 void drawScene() {
 	applyDepthAndCulling();
 
@@ -302,6 +316,8 @@ void drawScene() {
 	drawBottles();
 	drawNozzles();
 	drawLightBulb();
+
+	drawGlass();
 }
 
 // ---------------------------------------------------------------------------
@@ -318,6 +334,10 @@ void createResources() {
 	// Cylinder: bottom, side and top
 	std::vector<glm::vec2> cylinderProfile = { { 0.0f, 0.0f },{ 1.0f, 0.0f },{ 1.0f, 1.0f },{ 0.0f, 1.0f } };
 	gCylinder = createRoundShape(cylinderProfile, 32);
+
+	// Transparency: a new pixel is mixed with what is already drawn, using its alpha
+	glEnable(GL_BLEND);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
 
 void deleteResources() {
