@@ -8,4 +8,4 @@ Projekat iz predmeta Računarska grafika, u dve verzije, dva odvojena projekta:
 #### Teorija
 
 - [Osnove OpenGL-a](2D/docs/learnopengl_1.md) - OpenGL, GLFW i GLEW, mašina stanja, VBO/VAO/EBO, šejderi, uniforme, blending, teksture
-- [3D grafika](3D/docs/learnopengl_2.md) - transformacije, matrice, kamera, projekcija, dubinski bafer
+- [3D grafika](3D/docs/learnopengl_2.md) - vektori i matrice, transformacije, koordinatni sistemi i projekcija, dubinski bafer, odstranjivanje naličja, kamera, osvetljenje, modeli (Assimp), providnost u 3D
